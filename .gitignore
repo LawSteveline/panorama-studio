@@ -1,0 +1,17 @@
+/build/
+/dist/
+/data/
+/Pan*_Fein/
+/Pan*_Grob/
+/interface.png
+*.[cC][rR][23]
+*.[dD][nN][gG]
+*.[tT][iI][fF]
+*.[tT][iI][fF][fF]
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.partial
+.env
+.env.*
+*.user
+*.autosave

@@ -1,0 +1,14 @@
+/* XPM */
+static const char *plus[] = {
+"9 9 2 1",
+"  c None",
+"x c #F2FFFD",
+"         ",
+"    x    ",
+"    x    ",
+"    x    ",
+" xxxxxxx ",
+"    x    ",
+"    x    ",
+"    x    ",
+"         "};
