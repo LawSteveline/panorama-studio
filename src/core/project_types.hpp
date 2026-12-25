@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -80,6 +81,14 @@ struct RenderResult {
     std::vector<std::string> warnings;
 };
 
+struct RawBalance {
+    // Scale samples while they are linear. The display curve never enters DNG.
+    double scale = 1.;
+    double lift = 1.;
+    std::array<float,4> neutral{};
+    bool enabled = false;
+};
+
 struct SourceImage {
     fs::path path;
     bool isDetail = false;
@@ -89,6 +98,10 @@ struct SourceImage {
     int previewWidth = 0;
     int previewHeight = 0;
     double focalLengthMm = 0.0;
+    double iso = 0., shutter = 0., aperture = 0.;
+    std::string camera;
+    std::array<float,4> whiteBalance{};
+    RawBalance balance;
 };
 
 struct EngineError : std::runtime_error {

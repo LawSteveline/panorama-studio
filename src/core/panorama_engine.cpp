@@ -2,6 +2,7 @@
 
 #include "core/project_store.hpp"
 #include "core/raw_decoder.hpp"
+#include "core/exposure_balance.hpp"
 #include "core/lens_alignment.hpp"
 #include "core/linear_dng.hpp"
 #include "core/tile_blend.hpp"
@@ -402,7 +403,7 @@ std::vector<DecodedDetailFrame> decodeDetailBatch(
                 try {
                     throwIfCancelled(cancelRequested);
                     const LayoutImage& layoutImage = images.at(first + offset);
-                    cv::Mat decoded = RawDecoder::decodeFull(layoutImage.source.path, linear);
+                    cv::Mat decoded = RawDecoder::decodeFull(layoutImage.source, linear);
                     validateFullResolutionImage(decoded, layoutImage.source);
                     frames.at(offset) = DecodedDetailFrame{first + offset, std::move(decoded)};
                 } catch (...) {
@@ -1150,6 +1151,8 @@ BlendPreparation prepareDetailBlending(
     const std::size_t sourceCount,
     const fs::path& seamDirectory,
     const int fullResolutionFeatherPixels,
+    RenderLayout& full,
+    std::vector<std::string>& warnings,
     const ProgressCallback& progress,
     std::atomic_bool& cancelRequested) {
     std::error_code directoryError;
@@ -1215,6 +1218,23 @@ BlendPreparation prepareDetailBlending(
         originalCorners.push_back(corner);
         originalSizes.push_back(originalSize);
         sourceIndices.push_back(image.source.originalIndex);
+    }
+
+    if(previewLayout.images.front().source.balance.enabled) {
+        std::vector<RawBalance> settings;
+        for(auto& image:previewLayout.images) settings.push_back(image.source.balance);
+        auto stats=balanceOverlaps(seamImages,seamMasks,seamCorners,settings,cancelRequested);
+        for(size_t i=0;i<settings.size();++i)
+            full.images.at(i).source.balance=settings[i];
+        std::ostringstream details;
+        details<<"Belichtungsabgleich: "<<stats.pairs<<" Bildpaare, Median der Abweichung "
+               <<std::fixed<<std::setprecision(3)<<stats.before<<" auf "<<stats.after
+               <<" EV, P90 "<<stats.p90<<" EV. "<<stats.clippedAvoided
+               <<" überstrahlte Vorschaupixel mit Alternativaufnahme.";
+        report(progress,"Belichtung",details.str());
+        warnings.push_back(details.str());
+        if(!stats.pairs || stats.p90>.25)
+            warnings.push_back("Starke Belichtungsunterschiede bleiben möglich. Helle Bereiche prüfen.");
     }
 
     std::vector<cv::UMat> originalSeamMasks;
@@ -1675,7 +1695,7 @@ void writeHomographyContribution(
     std::atomic_bool& cancelRequested,
     const bool isDetail) {
     throwIfCancelled(cancelRequested);
-    cv::Mat fullImage = RawDecoder::decodeFull(registration.source.path, project.settings.exportDng);
+    cv::Mat fullImage = RawDecoder::decodeFull(registration.source, project.settings.exportDng);
     validateFullResolutionImage(fullImage, registration.source);
 
     const std::vector<cv::Point2f> sourceCorners{
@@ -1953,12 +1973,17 @@ RenderResult PanoramaEngine::run(const PanoramaProject& project, const ProgressC
         candidate.cameras = std::move(safeCameras);
         warnings.push_back("Unsichere Telebilder wurden aus der stabilen Rastergeometrie entfernt; das finale Layout wird ohne sie berechnet.");
     }
+    const auto exposureMessage=planExposure(sources,candidate.component);
+    if(!exposureMessage.empty()) {
+        warnings.push_back(exposureMessage);
+        report(progress,"Belichtung",exposureMessage);
+    }
     const RenderLayout fullLayout = buildRenderLayout(candidate, sources, previews, project.settings.projection);
     RenderLayout previewLayout = buildPreviewLayout(candidate, sources, previews, project.settings.projection);
     report(progress, "Nachregistrieren", "Detail-Vorschau für Restbilder wird erzeugt");
     const PreviewMosaic detailMosaic = composeDetailMosaicPreview(previewLayout, previews);
     const cv::Rect previewCrop = largestCoveredRectangle(detailMosaic.coverage);
-    const RenderLayout layout = cropLayoutToPreviewRect(fullLayout, previewLayout, previewCrop);
+    RenderLayout layout = cropLayoutToPreviewRect(fullLayout, previewLayout, previewCrop);
     if(project.settings.exportDng) LinearDng::validateSize(layout.width,layout.height,project.settings.tileSize);
     if (previewCrop.size() != detailMosaic.image.size()) {
         warnings.push_back(
@@ -1996,12 +2021,36 @@ RenderResult PanoramaEngine::run(const PanoramaProject& project, const ProgressC
         warnings.push_back(std::to_string(detailPaths.size() - connectedDetailCount) + " Telebild(er) konnten nicht sicher verbunden werden. Die Basis wird nur für tatsächlich fehlende Pixel verwendet.");
     }
     report(progress, "Nahtsuche", "Belichtung und Übergänge der Tele-Ebene werden optimiert");
+    if(layout.images.front().source.balance.enabled) {
+        // Keep the original contrast for SIFT. Only switch to linear samples
+        // after all geometry and the base layer have been registered.
+        const int n=int(layout.images.size());
+        for(int start=0;start<n;start+=3) {
+            throwIfCancelled(cancelRequested);
+            report(progress,"Belichtung","Lineare RAW-Messung mit gemeinsamem Weißabgleich",start,n);
+            cv::parallel_for_(cv::Range(start,std::min(start+3,n)),[&](cv::Range group) {
+#ifdef _OPENMP
+                int old=omp_get_max_threads();
+                omp_set_num_threads(1);
+#endif
+                for(int i=group.start;i<group.end;++i) {
+                    const auto& src=layout.images[i].source;
+                    previews.at(src.originalIndex)=RawDecoder::meteringPreview(src);
+                }
+#ifdef _OPENMP
+                omp_set_num_threads(old);
+#endif
+            });
+        }
+    }
     const BlendPreparation blendPreparation = prepareDetailBlending(
         previewLayout,
         previews,
         sources.size(),
         project.workDirectory / "seams",
         project.settings.featherPixels,
+        layout,
+        warnings,
         progress,
         cancelRequested);
     cv::imwrite(pathString(layoutPreview), blendPreparation.preview(previewCrop), {cv::IMWRITE_JPEG_QUALITY, 92});
@@ -2152,7 +2201,7 @@ RenderResult PanoramaEngine::run(const PanoramaProject& project, const ProgressC
                         t.color=compositeTile(contributionsForTile(t.directory),
                             std::min(tileSize,layout.width-x*tileSize),std::min(tileSize,layout.height-tileY*tileSize),
                             t.stats,completedJpeg && project.settings.viewJpeg ? &t.view : nullptr,
-                            dng ? &t.linear : nullptr);
+                            dng ? &t.linear : nullptr,layout.images.front().source.balance.lift);
                     }
                 });
                 // Keep file encoders and progress reporting on the owning thread.

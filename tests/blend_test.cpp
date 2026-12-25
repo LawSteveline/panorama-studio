@@ -1,4 +1,4 @@
-﻿#include "core/tile_blend.hpp"
+#include "core/tile_blend.hpp"
 #include <fstream>
 #include <iostream>
 
@@ -56,6 +56,14 @@ int main() {
     auto tile=compositeTile({save("a.tile",a),save("b.tile",base,false)},width,height,stats);
     if(stats.basePixels!=1 || stats.uncoveredPixels || tile.at<cv::Vec3w>(7,4)[0]!=500 ||
        tile.at<cv::Vec3w>(7,5)!=cv::Vec3w(32100,35000,60000)) return 2;
+    // Exporting a companion JPEG must keep the display lift out of the DNG.
+    cv::Mat raw1,raw2;
+    const auto files=std::vector<Contribution>{save("a.tile",a),save("b.tile",base,false)};
+    auto normal=compositeTile(files,width,height,stats,nullptr,&raw1);
+    auto lifted=compositeTile(files,width,height,stats,nullptr,&raw2,6.);
+    if(cv::norm(raw1,raw2,cv::NORM_INF)!=0 || raw2.at<cv::Vec3w>(7,4)[0]!=500 ||
+       lifted.at<cv::Vec3w>(7,4)[0]<=normal.at<cv::Vec3w>(7,4)[0] ||
+       lifted.at<cv::Vec3w>(7,5)[0]<=normal.at<cv::Vec3w>(7,5)[0]) return 4;
     fs::remove("a.tile");
     fs::remove("b.tile");
 }

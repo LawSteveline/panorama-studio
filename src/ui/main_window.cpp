@@ -124,10 +124,15 @@ void PanoramaWorker::run() {
             outputs << QStringLiteral("BigTIFF: %1").arg(QString::fromStdWString(result.bigTiffFile->wstring()));
         }
         outputs << QStringLiteral("Qualitätsbericht: %1").arg(QString::fromStdWString(result.qualityReportFile.wstring()));
-        const QString quality = QStringLiteral("RAM: %1 GB, größte Bildgruppe: %2, verworfene Telebilder: %3")
+        QString quality = QStringLiteral("RAM: %1 GB, größte Bildgruppe: %2, verworfene Telebilder: %3")
             .arg(result.memoryBudgetGiB)
             .arg(result.largestResidentBatch)
             .arg(result.rejectedDetailImages.size());
+        for (const auto& note : result.warnings) {
+            if (note.starts_with("Automatischer RAW-Abgleich") || note.starts_with("Belichtungsabgleich:") ||
+                note.starts_with("Starke Belichtungsunterschiede") || note.starts_with("Uneinheitliche Kameras"))
+                quality += "\n" + QString::fromStdString(note);
+        }
         const QString summary = QStringLiteral("Fertig: %1 von %2 Telebildern verbunden, %3 × %4 Pixel.\n%5\n%6")
             .arg(result.connectedImages)
             .arg(result.detailInputs)

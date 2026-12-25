@@ -12,10 +12,11 @@ public:
     static bool isRaw(const fs::path& path);
     static SourceImage inspect(const fs::path& path, bool isDetail, int originalIndex);
     static cv::Mat loadPreview(const fs::path& path, int maxEdge);
-    static cv::Mat decodeFull(const fs::path& path, bool linear = false);
+    static cv::Mat decodeFull(const SourceImage& source, bool linear = false);
+    static cv::Mat meteringPreview(const SourceImage& source);
 
 private:
-    static cv::Mat decodeRawFull(const fs::path& path, bool halfSize = false, bool linear = false);
+    static cv::Mat decodeRawFull(const fs::path& path, bool halfSize, bool linear = false, const RawBalance* balance = nullptr);
 };
 
 } // namespace panorama

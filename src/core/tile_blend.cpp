@@ -1,4 +1,5 @@
 #include "core/tile_blend.hpp"
+#include "core/exposure_balance.hpp"
 #include <opencv2/imgproc.hpp>
 #include <array>
 #include <fstream>
@@ -20,20 +21,20 @@ cv::Mat readContribution(const Contribution& c, cv::Size size) {
 
 // Linear ProPhoto D50 to display sRGB D65, including chromatic adaptation.
 // OpenCV stores channels in BGR order. Never apply this to DNG samples.
-cv::Mat displayColor(const cv::Mat& src) {
+cv::Mat displayColor(const cv::Mat& src, double lift) {
     const cv::Matx33f convert(1.161455f,-.140734f,-.020721f,
                              .014775f,1.231753f,-.246528f,
                              -.306724f,-.727335f,2.034059f);
     cv::Mat rgb;
     cv::transform(src,rgb,convert);
-    static const auto curve=[] {
-        std::array<float,65536> table{};
-        for(int i=0;i<65536;++i) {
-            double v=i/65535.;
-            table[i]=float(65535.*(v<=.0031308 ? 12.92*v : 1.055*std::pow(v,1./2.4)-.055));
-        }
-        return table;
-    }();
+    thread_local double cachedLift=0.;
+    thread_local std::vector<float> curve;
+    if(cachedLift!=lift) {
+        curve.resize(65536);
+        for(int i=0;i<65536;++i)
+            curve[i]=float(65535.*displayChannel(i/65535.,lift));
+        cachedLift=lift;
+    }
     for(int y=0;y<rgb.rows;++y) {
         auto* p=rgb.ptr<float>(y);
         for(int x=0;x<rgb.cols*3;++x) p[x]=curve[cv::saturate_cast<ushort>(p[x])];
@@ -69,7 +70,7 @@ struct BlendBand {
 } // namespace
 
 cv::Mat compositeTile(const std::vector<Contribution>& contributions, int width, int height,
-                      TileStatistics& statistics, cv::Mat* view, cv::Mat* linear) {
+                      TileStatistics& statistics, cv::Mat* view, cv::Mat* linear, double displayLift) {
     const cv::Size size(width+2*kHalo,height+2*kHalo);
     const cv::Rect center(kHalo,kHalo,width,height);
     std::array<BlendBand,kLevels+1> bands;
@@ -108,7 +109,7 @@ cv::Mat compositeTile(const std::vector<Contribution>& contributions, int width,
         }
         reconstructed(center).convertTo(output,CV_16UC3);
         if (linear) {
-            reconstructed=displayColor(reconstructed);
+            reconstructed=displayColor(reconstructed,displayLift);
             reconstructed(center).convertTo(display,CV_16UC3);
         }
         if (view) {
@@ -149,7 +150,7 @@ cv::Mat compositeTile(const std::vector<Contribution>& contributions, int width,
         if(holes) {
             cv::Mat tmp,converted;
             output.convertTo(tmp,CV_32FC3);
-            displayColor(tmp).convertTo(converted,CV_16UC3);
+            displayColor(tmp,displayLift).convertTo(converted,CV_16UC3);
             if(display.empty()) display=converted;
             else converted.copyTo(display,missingBeforeFill);
         }

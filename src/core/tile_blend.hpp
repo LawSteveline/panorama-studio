@@ -21,5 +21,6 @@ struct Contribution {
 };
 
 cv::Mat compositeTile(const std::vector<Contribution>& contributions, int width, int height,
-                      TileStatistics& statistics, cv::Mat* view = nullptr, cv::Mat* linear = nullptr);
+                      TileStatistics& statistics, cv::Mat* view = nullptr, cv::Mat* linear = nullptr,
+                      double displayLift = 1.);
 } // namespace panorama

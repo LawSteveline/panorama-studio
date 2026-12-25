@@ -24,6 +24,8 @@ add_executable(PanoramaStudio
     src/core/project_types.hpp
     src/core/project_store.hpp
     src/core/project_store.cpp
+    src/core/exposure_balance.cpp
+    src/core/exposure_balance.hpp
     src/core/raw_decoder.hpp
     src/core/raw_decoder.cpp
     src/core/tile_blend.hpp
@@ -96,4 +98,8 @@ if(PANORAMA_TESTS)
     target_include_directories(dng_test PRIVATE src ${LIBRAW_INCLUDE_DIR})
     target_link_libraries(dng_test PRIVATE opencv_core opencv_imgproc TIFF::TIFF ${LIBRAW_THREADSAFE_LIBRARY})
     add_test(NAME linear_dng_roundtrip COMMAND dng_test)
+    add_executable(exposure_test tests/exposure_test.cpp src/core/exposure_balance.cpp)
+    target_include_directories(exposure_test PRIVATE src)
+    target_link_libraries(exposure_test PRIVATE opencv_core opencv_imgproc)
+    add_test(NAME exposure_balance COMMAND exposure_test)
 endif()

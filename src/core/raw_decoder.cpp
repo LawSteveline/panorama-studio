@@ -1,4 +1,5 @@
 #include "core/raw_decoder.hpp"
+#include "core/exposure_balance.hpp"
 
 #include <libraw/libraw.h>
 
@@ -105,6 +106,13 @@ SourceImage RawDecoder::inspect(const fs::path& path, const bool isDetail, const
     image.width = raw.imgdata.sizes.iwidth;
     image.height = raw.imgdata.sizes.iheight;
     image.focalLengthMm = raw.imgdata.other.focal_len;
+    image.iso = raw.imgdata.other.iso_speed;
+    image.shutter = raw.imgdata.other.shutter;
+    image.aperture = raw.imgdata.other.aperture;
+    image.camera = std::string(raw.imgdata.idata.make)+" "+raw.imgdata.idata.model;
+    const auto* mul = raw.imgdata.color.cam_mul;
+    if (mul[0]>0 && mul[1]>0 && mul[2]>0)
+        image.whiteBalance={mul[0]/mul[1],1.f,mul[2]/mul[1],mul[3]>0 ? mul[3]/mul[1] : 1.f};
     if (image.width <= 0 || image.height <= 0) {
         const int unpackResult = raw.unpack();
         if (unpackResult != LIBRAW_SUCCESS) {
@@ -134,9 +142,19 @@ cv::Mat RawDecoder::loadPreview(const fs::path& path, const int maxEdge) {
     return resizeToEdge(preview, maxEdge);
 }
 
-cv::Mat RawDecoder::decodeFull(const fs::path& path, bool linear) {
+cv::Mat RawDecoder::meteringPreview(const SourceImage& source) {
+    cv::Mat half=decodeRawFull(source.path,true,false,&source.balance);
+    cv::Mat scaled;
+    cv::resize(half,scaled,{source.previewWidth,source.previewHeight},0,0,cv::INTER_AREA);
+    return scaled;
+}
+
+cv::Mat RawDecoder::decodeFull(const SourceImage& source, bool linear) {
+    const auto& path=source.path;
     if (isRaw(path)) {
-        return decodeRawFull(path, false, linear);
+        auto image=decodeRawFull(path,false,linear,&source.balance);
+        if (source.balance.enabled) applyRawBalance(image,source.balance,linear);
+        return image;
     }
     cv::Mat standardImage = cv::imread(utf8Path(path), cv::IMREAD_UNCHANGED);
     if (standardImage.empty()) {
@@ -153,16 +171,20 @@ cv::Mat RawDecoder::decodeFull(const fs::path& path, bool linear) {
     return standardImage;
 }
 
-cv::Mat RawDecoder::decodeRawFull(const fs::path& path, bool halfSize, bool linear) {
+cv::Mat RawDecoder::decodeRawFull(const fs::path& path, bool halfSize, bool linear, const RawBalance* balance) {
     LibRaw raw;
     raw.imgdata.params.half_size = halfSize;
     raw.imgdata.params.output_bps = 16;
     raw.imgdata.params.output_color = linear ? 4 : 1;
-    if (linear) {
+    if (linear || (balance && balance->enabled)) {
         raw.imgdata.params.gamm[0] = 1.;
         raw.imgdata.params.gamm[1] = 1.;
     }
     raw.imgdata.params.use_camera_wb = 1;
+    if (balance && balance->enabled && balance->neutral[0]>0) {
+        raw.imgdata.params.use_camera_wb = 0;
+        std::copy(balance->neutral.begin(),balance->neutral.end(),raw.imgdata.params.user_mul);
+    }
     raw.imgdata.params.no_auto_bright = 1;
     raw.imgdata.params.user_qual = 3;
     raw.imgdata.params.highlight = 0;

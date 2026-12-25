@@ -64,6 +64,29 @@ oder JPEG wird daraus für die Anzeige umgerechnet. Die JPEG-Aufhellung betrifft
   Die Originale für eine eventuelle Entrauschung vor dem Zusammenfügen behalten.
 - [Adobe zu unterstützten Formaten](https://helpx.adobe.com/lightroom-classic/desktop/process-and-develop-photos/enhance-details.html)
 
+## Helligkeitsunterschiede vermeiden
+
+Für eine zusammenhängende Serie die Kamera auf **M** stellen, **Auto-ISO ausschalten**
+und ISO, Verschlusszeit, Blende und Weißabgleich für alle Reihen beibehalten.
+Vor der Serie die hellsten Motivteile prüfen. Sind die Farbkanäle dort bereits
+abgeschnitten, kann der Abgleich die fehlenden Details nicht zurückholen.
+Für eine bewusst aufgenommene Belichtungsreihe zuerst je Kameraposition ein
+HDR-Bild erzeugen. Das Programm führt keine HDR-Fusion durch.
+
+Bei gleicher Kamera und vollständigen RAW-Metadaten vergleicht Panorama Studio
+die Belichtung der verbundenen Telebilder. Ab 0,2 EV Unterschied wird automatisch
+ein gemeinsamer Weißabgleich verwendet, sofern die Kamera Multiplikatoren liefert.
+Das Programm berücksichtigt ISO, Zeit und Blende und misst in überlappenden
+Motivstellen nach. Die Korrektur wird vor der Tonkurve angewendet. Überstrahlte
+Bereiche werden nach Möglichkeit durch intakte Überlappungen ersetzt. Bei
+konstanter Belichtung bleibt der bisherige lokale Farbabgleich aktiv.
+
+Der Abschlussdialog und der Qualitätsbericht nennen die Spanne und die verbleibende
+Abweichung in EV. Die Zahlen beziehen sich auf die Mediane auswertbarer
+Überlappungen, nicht auf jedes einzelne Pixel. Bei der automatischen Korrektur
+kann ein lineares DNG dunkler erscheinen als die Anzeige, da es keine angehobene
+Tonkurve enthält.
+
 ## Geschwindigkeit
 
 **CPU-Threads** steuert die OpenCV-Parallelität. Automatisch lässt zwei logische
@@ -112,6 +135,6 @@ In einer UCRT64-Umgebung mit CMake und Ninja:
 
 ```powershell
 cmake -S . -B build/verify -G Ninja -DCMAKE_BUILD_TYPE=Release -DPANORAMA_TESTS=ON
-cmake --build build/verify --target PanoramaStudio blend_test alignment_test dng_test
+cmake --build build/verify --target PanoramaStudio blend_test alignment_test dng_test exposure_test
 ctest --test-dir build/verify --output-on-failure
 ```
